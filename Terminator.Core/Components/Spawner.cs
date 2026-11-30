@@ -492,6 +492,7 @@ public struct SpawnerDefinition
         in SpawnerTime spawnerTime, 
         in CollisionWorld collisionWorld, 
         in ComponentLookup<PhysicsCollider> colliders, 
+        in ComponentLookup<LevelSpawnSkillSelection> skillSelections,
         in ComponentLookup<PhysicsGraphicalInterpolationBuffer> physicsGraphicalInterpolationBuffers, 
         in ComponentLookup<CharacterInterpolation> characterInterpolations, 
         in ComponentLookup<EffectTargetLevel> targetLevels, 
@@ -546,6 +547,7 @@ public struct SpawnerDefinition
                         spawnerTime, 
                         collisionWorld,
                         colliders, 
+                        skillSelections,
                         physicsGraphicalInterpolationBuffers, 
                         characterInterpolations, 
                         targetLevels, 
@@ -604,6 +606,7 @@ public struct SpawnerDefinition
         in SpawnerTime spawnerTime, 
         in CollisionWorld collisionWorld, 
         in ComponentLookup<PhysicsCollider> colliders, 
+        in ComponentLookup<LevelSpawnSkillSelection> skillSelections,
         in ComponentLookup<PhysicsGraphicalInterpolationBuffer> physicsGraphicalInterpolationBuffers, 
         in ComponentLookup<CharacterInterpolation> characterInterpolations, 
         in ComponentLookup<EffectTargetLevel> targetLevels, 
@@ -691,6 +694,7 @@ public struct SpawnerDefinition
                         spawnerEntity,
                         collisionWorld,
                         colliders,
+                        skillSelections,
                         physicsGraphicalInterpolationBuffers,
                         characterInterpolations, 
                         targetLevels, 
@@ -750,6 +754,7 @@ public struct SpawnerDefinition
         in SpawnerEntity spawnerEntity,
         in CollisionWorld collisionWorld,
         in ComponentLookup<PhysicsCollider> colliders,
+        in ComponentLookup<LevelSpawnSkillSelection> skillSelections,
         in ComponentLookup<PhysicsGraphicalInterpolationBuffer> physicsGraphicalInterpolationBuffers, 
         in ComponentLookup<CharacterInterpolation> characterInterpolations, 
         in ComponentLookup<EffectTargetLevel> targetLevels, 
@@ -780,6 +785,15 @@ public struct SpawnerDefinition
 
         if (areaIndex == -1)
             return false;
+
+        if (skillSelections.TryGetComponent(prefab, out var selection))
+        {
+            // Keep the spawner's presence and completion tracking without creating a pickup.
+            var request = entityManager.CreateEntity(0);
+            entityManager.AddComponent(1, request, spawnerEntity);
+            entityManager.AddComponent(1, request, selection);
+            return true;
+        }
 
         ref var area = ref areas[areaIndex];
         

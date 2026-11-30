@@ -286,6 +286,9 @@ public partial struct SpawnerSystem : ISystem
         public ComponentLookup<PhysicsCollider> colliders;
 
         [ReadOnly]
+        public ComponentLookup<LevelSpawnSkillSelection> skillSelections;
+
+        [ReadOnly]
         public ComponentLookup<PhysicsGraphicalInterpolationBuffer> physicsGraphicalInterpolationBuffers;
         
         [ReadOnly]
@@ -340,6 +343,7 @@ public partial struct SpawnerSystem : ISystem
                 spawnerTime, 
                 collisionWorld,
                 colliders, 
+                skillSelections,
                 physicsGraphicalInterpolationBuffers, 
                 characterInterpolations, 
                 targetLevels, 
@@ -374,6 +378,9 @@ public partial struct SpawnerSystem : ISystem
         
         [ReadOnly]
         public ComponentLookup<PhysicsCollider> colliders;
+
+        [ReadOnly]
+        public ComponentLookup<LevelSpawnSkillSelection> skillSelections;
 
         [ReadOnly]
         public ComponentLookup<CharacterInterpolation> characterInterpolations;
@@ -429,6 +436,7 @@ public partial struct SpawnerSystem : ISystem
             collect.spawnerTime = spawnerTime;
             collect.collisionWorld = collisionWorld;
             collect.colliders = colliders;
+            collect.skillSelections = skillSelections;
             collect.physicsGraphicalInterpolationBuffers = physicsGraphicalInterpolationBuffers;
             collect.characterInterpolations = characterInterpolations;
             collect.targetLevels = targetLevels;
@@ -461,6 +469,7 @@ public partial struct SpawnerSystem : ISystem
     private ComponentLookup<PhysicsGraphicalInterpolationBuffer> __physicsGraphicalInterpolationBuffers;
 
     private ComponentLookup<PhysicsCollider> __colliders;
+    private ComponentLookup<LevelSpawnSkillSelection> __skillSelections;
 
     private ComponentLookup<LocalTransform> __localTransforms;
 
@@ -495,6 +504,7 @@ public partial struct SpawnerSystem : ISystem
         __characterInterpolations = state.GetComponentLookup<CharacterInterpolation>(true);
         __physicsGraphicalInterpolationBuffers = state.GetComponentLookup<PhysicsGraphicalInterpolationBuffer>(true);
         __colliders = state.GetComponentLookup<PhysicsCollider>(true);
+        __skillSelections = state.GetComponentLookup<LevelSpawnSkillSelection>(true);
         __localTransforms = state.GetComponentLookup<LocalTransform>(true);
         __layerMaskAndTags = state.GetComponentLookup<SpawnerLayerMaskAndTagsOverride>();
         __entityType = state.GetEntityTypeHandle();
@@ -566,6 +576,7 @@ public partial struct SpawnerSystem : ISystem
         __characterInterpolations.Update(ref state);
         __physicsGraphicalInterpolationBuffers.Update(ref state);
         __colliders.Update(ref state);
+        __skillSelections.Update(ref state);
         __localTransforms.Update(ref state);
         __instanceType.Update(ref state);
         __layerMaskAndTagsType.Update(ref state);
@@ -587,6 +598,7 @@ public partial struct SpawnerSystem : ISystem
         collect.entities = spawnerSingleton.entities;
         collect.collisionWorld = collisionWorld;
         collect.colliders = __colliders;
+        collect.skillSelections = __skillSelections;
         collect.characterInterpolations = __characterInterpolations;
         collect.physicsGraphicalInterpolationBuffers = __physicsGraphicalInterpolationBuffers;
         collect.localTransforms = __localTransforms;

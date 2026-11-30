@@ -7,7 +7,7 @@ using Unity.Jobs;
 using Unity.Mathematics;
 using Random = Unity.Mathematics.Random;
 
-[BurstCompile, UpdateAfter(typeof(PickableSystem))]
+[BurstCompile, UpdateAfter(typeof(PickableSystem)), UpdateAfter(typeof(LevelSystem))]
 public partial struct LevelPickableSystem : ISystem
 {
     private const int GoldEggAutoUpgradeStyleIndex = 2;
@@ -22,6 +22,48 @@ public partial struct LevelPickableSystem : ISystem
         public float timeScale;
         public Entity entity;
         public Entity version;
+    }
+
+    private static void __EnqueueSkill(
+        in LevelPickableSkill skill, Entity player, Entity source, int count, NativeQueue<Result> results)
+    {
+        Result result;
+        result.version = source;
+        result.selection = skill.selection;
+        result.isGoldEgg = skill.priorityToStyleIndex == GoldEggAutoUpgradeStyleIndex;
+        result.count = count;
+        result.timeScale = skill.timeScale;
+        result.entity = player;
+        for (int i = 0; i < count; ++i)
+        {
+            result.index = i;
+            results.Enqueue(result);
+        }
+    }
+
+    [BurstCompile, WithAbsent(typeof(LevelPickableSkill))]
+    private partial struct CollectDirect : IJobEntity
+    {
+        public Entity localPlayer;
+        public Random random;
+        [ReadOnly] public ComponentLookup<LevelSkillDefinitionData> playerDefinitions;
+        [ReadOnly] public ComponentLookup<SpawnerDefinitionData> spawnerDefinitions;
+        public NativeQueue<Result> results;
+        public EntityCommandBuffer commands;
+
+        private void Execute(Entity entity, in LevelSpawnSkillSelection selection, in SpawnerEntity source)
+        {
+            if (spawnerDefinitions.HasComponent(source.spawner))
+            {
+                if (!playerDefinitions.HasComponent(localPlayer))
+                    return;
+
+                int count = random.NextInt(selection.skill.min, selection.skill.max + 1);
+                __EnqueueSkill(selection.skill, localPlayer, entity, count, results);
+            }
+
+            commands.DestroyEntity(entity);
+        }
     }
     
     private struct Collect
@@ -54,19 +96,7 @@ public partial struct LevelPickableSystem : ISystem
             {
                 var skill = skills[index];
                 int count = random.NextInt(skill.min, skill.max + 1);
-
-                Result result;
-                result.version = entityArray[index];
-                result.selection = skill.selection;
-                result.isGoldEgg = skill.priorityToStyleIndex == GoldEggAutoUpgradeStyleIndex;
-                result.count = count;
-                result.timeScale = skill.timeScale;
-                for (int i = 0; i < count; ++i)
-                {
-                    result.index = i;
-                    result.entity = entity;
-                    results.Enqueue(result);
-                }
+                __EnqueueSkill(skill, entity, entityArray[index], count, results);
             }
 
             if (index < items.Length && levelItems.IsCreated)
@@ -267,6 +297,7 @@ public partial struct LevelPickableSystem : ISystem
 
     private ComponentLookup<LevelSkillVersion> __versions;
     private ComponentLookup<LevelSkillDefinitionData> __definitions;
+    private ComponentLookup<SpawnerDefinitionData> __spawnerDefinitions;
 
     private BufferLookup<LevelItem> __items;
 
@@ -279,6 +310,7 @@ public partial struct LevelPickableSystem : ISystem
     private BufferLookup<SkillActiveIndex> __skillActiveIndices;
     
     private EntityQuery __group;
+    private EntityQuery __directSelectionGroup;
 
     private NativeQueue<Result> __results;
     private NativeReference<Random> __selectionRandom;
@@ -293,6 +325,7 @@ public partial struct LevelPickableSystem : ISystem
         
         __versions = state.GetComponentLookup<LevelSkillVersion>();
         __definitions = state.GetComponentLookup<LevelSkillDefinitionData>(true);
+        __spawnerDefinitions = state.GetComponentLookup<SpawnerDefinitionData>(true);
         __items = state.GetBufferLookup<LevelItem>();
         __skills = state.GetBufferLookup<LevelSkill>();
         __skillMasks = state.GetBufferLookup<LevelSkillMask>(true);
@@ -305,6 +338,12 @@ public partial struct LevelPickableSystem : ISystem
                 .WithAll<SimulationEvent>()
                 .WithAny<LevelPickableSkill, LevelPickableItem>()
                 .WithNone<Pickable>()
+                .Build(ref state);
+
+        using (var builder = new EntityQueryBuilder(Allocator.Temp))
+            __directSelectionGroup = builder
+                .WithAll<LevelSpawnSkillSelection, SpawnerEntity>()
+                .WithAbsent<LevelPickableSkill>()
                 .Build(ref state);
         
         state.RequireForUpdate<ThirdPersonPlayer>();
@@ -351,10 +390,29 @@ public partial struct LevelPickableSystem : ISystem
         __skillGroups.Update(ref state);
         __skillOpcodes.Update(ref state);
         __skillActiveIndices.Update(ref state);
+
+        Entity localPlayer = SystemAPI.GetSingleton<ThirdPersonPlayer>().ControlledCharacter;
+        if (!__directSelectionGroup.IsEmptyIgnoreFilter)
+        {
+            __spawnerDefinitions.Update(ref state);
+            ulong hash = math.asulong(time);
+
+            var direct = new CollectDirect
+            {
+                localPlayer = localPlayer,
+                random = new Random(((uint)hash ^ (uint)(hash >> 32)) | 1u),
+                playerDefinitions = __definitions,
+                spawnerDefinitions = __spawnerDefinitions,
+                results = __results,
+                commands = SystemAPI.GetSingleton<BeginInitializationEntityCommandBufferSystem.Singleton>()
+                    .CreateCommandBuffer(state.WorldUnmanaged)
+            };
+            jobHandle = direct.Schedule(__directSelectionGroup, jobHandle);
+        }
         
         Select select;
         select.time = time;
-        select.localPlayer = SystemAPI.GetSingleton<ThirdPersonPlayer>().ControlledCharacter;
+        select.localPlayer = localPlayer;
         select.definitions = __definitions;
         select.skillActiveIndices = __skillActiveIndices;
         select.skillMasks = __skillMasks;

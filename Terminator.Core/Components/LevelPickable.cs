@@ -17,3 +17,8 @@ public struct LevelPickableItem : IComponentData, IEnableableComponent
     public int min;
     public int max;
 }
+
+public struct LevelSpawnSkillSelection : IComponentData
+{
+    public LevelPickableSkill skill;
+}

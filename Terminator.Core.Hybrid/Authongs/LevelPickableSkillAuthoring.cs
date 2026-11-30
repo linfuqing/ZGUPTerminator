@@ -25,6 +25,8 @@ public class LevelPickableSkillAuthoring : MonoBehaviour
             instance.prorityToStyleIndex = 2;
             instance.selection = 0;*/
             AddComponent(entity, instance);
+            if (authoring._selectSkillOnSpawn)
+                AddComponent(entity, new LevelSpawnSkillSelection { skill = instance });
         }
     }
 
@@ -47,5 +49,9 @@ public class LevelPickableSkillAuthoring : MonoBehaviour
     [SerializeField]
     [Tooltip("是否要暂停时间")]
     internal float _timeScale = 0.0f;
+
+    [SerializeField]
+    [Tooltip("刷怪圈触发时直接选卡，不生成可拾取道具。")]
+    internal bool _selectSkillOnSpawn;
 }
 #endif
