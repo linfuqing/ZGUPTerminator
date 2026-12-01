@@ -255,6 +255,18 @@ public partial class LevelManager
 
             origin.Reset(level, asset, keyIcons);
 
+            // 未激活卡牌只进入卡池，激活后再显示图标；背包保留开局图标。
+            string skillName = name.ToString();
+            if (skillName.EndsWith("_000", StringComparison.Ordinal) &&
+                !skillName.EndsWith("Pack_000", StringComparison.Ordinal))
+            {
+                foreach (var style in origin.Get(level))
+                {
+                    if (style != null)
+                        style.gameObject.SetActive(false);
+                }
+            }
+
             int numKeys = keys == null ? 0 : keys.Length;
             if (!oldName.IsEmpty)
             {

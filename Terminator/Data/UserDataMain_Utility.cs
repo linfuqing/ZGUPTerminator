@@ -958,119 +958,95 @@ public partial class UserDataMain
             }
         }
         
-        groupName = PlayerPrefs.GetString(NAME_SPACE_USER_CARD_GROUP);
-        if(string.IsNullOrEmpty(groupName))
-            groupName = _cardGroups[0].name;
-        
-        keyPrefix = $"{NAME_SPACE_USER_CARD_GROUP}{groupName}{UserData.SEPARATOR}";
-
-        int cardCapacity = this.cardCapacity;
-        if (cardCapacity > 0)
+        // 已拥有的卡牌全部进入本局卡池，使用星级存档判断是否拥有。
+        for (int cardIndex = 0; cardIndex < _cards.Length; ++cardIndex)
         {
-            int[] cardIndices = new int[cardCapacity];
-            for(i = 0; i < cardCapacity; ++i)
-                cardIndices[i] = -1;
-            
-            int cardPosition, numCards = _cards.Length;
-            for (i = 0; i < numCards; ++i)
+            ref var card = ref _cards[cardIndex];
+            if (__GetCardRank(card.name, out _) < 0)
+                continue;
+            maskSkillIndex = PlayerPrefs.GetInt($"{NAME_SPACE_USER_CARD_MASK_SKILL_INDEX}{card.name}");
+            if (maskSkillIndex < (card.maskSkillNames == null ? 0 : card.maskSkillNames.Length))
             {
-                cardPosition = PlayerPrefs.GetInt($"{keyPrefix}{_cards[i].name}", -1);
-                if (cardPosition == -1)
-                    continue;
-                
-                cardIndices[cardPosition] = i;
+                maskSkillNames ??= new List<string>();
+                maskSkillNames.Add(card.maskSkillNames[maskSkillIndex]);
             }
 
-            foreach (var cardIndex in cardIndices)
+            level = __GetCardLevel(card.name, out _);
+            if (level > 0)
             {
-                if (cardIndex == -1)
-                    continue;
+                styleIndex = __GetCardStyleIndex(card.styleName);
+                indices = __GetCardLevelIndices(styleIndex);
 
-                ref var card = ref _cards[cardIndex];
-                maskSkillIndex = PlayerPrefs.GetInt($"{NAME_SPACE_USER_CARD_MASK_SKILL_INDEX}{card.name}");
-                if (maskSkillIndex < (card.maskSkillNames == null ? 0 : card.maskSkillNames.Length))
+                ref var cardLevel = ref _cardLevels[indices[level - 1]];
+                skill.damage = cardLevel.skillGroupDamage;
+            }
+            else
+                skill.damage = card.skillGroupDamage;
+
+            string skillGroupName = __GetSkillGroupName(card.skillName);
+
+            skill.type = UserSkillType.Individual;
+            skill.name = card.skillName;
+            skills.Add(skill);
+
+            skill.type = UserSkillType.Group;
+            skill.name = skillGroupName;
+            skills.Add(skill);
+
+            rank = __GetCardRank(card.name, out _);
+            if (rank > 0)
+            {
+                indices = __GetCardRankIndices(cardIndex);
+
+                property = _cardRanks[indices[rank - 1]].property;
+            }
+            else
+                property = card.property;
+
+            if (property.attributes != null && property.attributes.Length > 0)
+            {
+                if (attributeResults == null)
+                    attributeResults = new List<UserPropertyData.Attribute>();
+
+                attributeResults.AddRange(property.attributes);
+            }
+
+            if (property.skills != null && property.skills.Length > 0)
+            {
+                if (skillResults == null)
+                    skillResults = new List<UserPropertyData.Skill>();
+
+                foreach (var propertySkill in property.skills)
                 {
-                    maskSkillNames ??= new List<string>();
-                    maskSkillNames.Add(card.maskSkillNames[maskSkillIndex]);
-                }
-
-                level = __GetCardLevel(card.name, out _);
-                if (level > 0)
-                {
-                    styleIndex = __GetCardStyleIndex(card.styleName);
-                    indices = __GetCardLevelIndices(styleIndex);
-
-                    ref var cardLevel = ref _cardLevels[indices[level - 1]];
-                    skill.damage = cardLevel.skillGroupDamage;
-                }
-                else
-                    skill.damage = card.skillGroupDamage;
-
-                string skillGroupName = __GetSkillGroupName(card.skillName);
-
-                skill.type = UserSkillType.Individual;
-                skill.name = card.skillName;
-                skills.Add(skill);
-
-                skill.type = UserSkillType.Group;
-                skill.name = skillGroupName;
-                skills.Add(skill);
-
-                rank = __GetCardRank(card.name, out _);
-                if (rank > 0)
-                {
-                    indices = __GetCardRankIndices(cardIndex);
-
-                    property = _cardRanks[indices[rank - 1]].property;
-                }
-                else
-                    property = card.property;
-
-                if (property.attributes != null && property.attributes.Length > 0)
-                {
-                    if (attributeResults == null)
-                        attributeResults = new List<UserPropertyData.Attribute>();
-
-                    attributeResults.AddRange(property.attributes);
-                }
-
-                if (property.skills != null && property.skills.Length > 0)
-                {
-                    if (skillResults == null)
-                        skillResults = new List<UserPropertyData.Skill>();
-
-                    foreach (var propertySkill in property.skills)
+                    if (propertySkill.opcode == UserPropertyData.Opcode.AddIfExists)
                     {
-                        if (propertySkill.opcode == UserPropertyData.Opcode.AddIfExists)
+                        switch (propertySkill.type)
                         {
-                            switch (propertySkill.type)
-                            {
-                                case UserSkillType.Group:
-                                    if (propertySkill.name != skillGroupName)
-                                        continue;
+                            case UserSkillType.Group:
+                                if (propertySkill.name != skillGroupName)
+                                    continue;
 
-                                    break;
-                                case UserSkillType.Individual:
-                                    if (propertySkill.name != card.skillName)
+                                break;
+                            case UserSkillType.Individual:
+                                if (propertySkill.name != card.skillName)
+                                {
+                                    if (__GetSkillGroupName(propertySkill.name) == skillGroupName)
                                     {
-                                        if (__GetSkillGroupName(propertySkill.name) == skillGroupName)
-                                        {
-                                            skill.type = UserSkillType.OpAdd;
-                                            skill.name = propertySkill.name;
-                                            skill.damage = propertySkill.damage;
+                                        skill.type = UserSkillType.OpAdd;
+                                        skill.name = propertySkill.name;
+                                        skill.damage = propertySkill.damage;
 
-                                            skills.Add(skill);
-                                        }
-
-                                        continue;
+                                        skills.Add(skill);
                                     }
 
-                                    break;
-                            }
-                        }
+                                    continue;
+                                }
 
-                        skillResults.Add(propertySkill);
+                                break;
+                        }
                     }
+
+                    skillResults.Add(propertySkill);
                 }
             }
         }
@@ -1138,12 +1114,6 @@ public partial class UserDataMain
         if (numCacheSkills < 1)
             return __ApplyProperty(userID);
 
-        string cardGroupName = PlayerPrefs.GetString(NAME_SPACE_USER_CARD_GROUP);
-        if (string.IsNullOrEmpty(cardGroupName))
-            cardGroupName = _cardGroups[0].name;
-
-        string cardKeyPrefix = $"{NAME_SPACE_USER_CARD_GROUP}{cardGroupName}{UserData.SEPARATOR}";
-
         string roleGroupName = PlayerPrefs.GetString(NAME_SPACE_USER_ROLE_GROUP);
         if (string.IsNullOrEmpty(roleGroupName))
             roleGroupName = _roleGroups[0].name;
@@ -1166,7 +1136,7 @@ public partial class UserDataMain
             switch (skillInfo.belongTo)
             {
                 case SkillInfo.BelongTo.Card:
-                    if (PlayerPrefs.GetInt($"{cardKeyPrefix}{_cards[skillInfo.index].name}", -1) < 0)
+                    if (__GetCardRank(_cards[skillInfo.index].name, out _) < 0)
                         isContains = false;
 
                     break;

@@ -188,6 +188,7 @@ public class LevelSkillAuthoring : MonoBehaviour
                     ref var source = ref authoring._groups[i];
                     ref var destination = ref groups[i];
 
+                    destination.isBackpack = source.name.EndsWith("Pack", StringComparison.Ordinal);
                     destination.weight = source.weight;
                     //destination.name = source.name;
 
@@ -222,6 +223,7 @@ public class LevelSkillAuthoring : MonoBehaviour
                     
                     ref var destination = ref skills[skillIndex];
 
+                    destination.isInactive = source.name.EndsWith("_000", StringComparison.Ordinal);
                     destination.priority = source.priority;
                     destination.groupIndex = -1;
                     for (j = 0; j < numGroups; ++j)

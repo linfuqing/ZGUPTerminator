@@ -39,6 +39,7 @@ public struct LevelSkillDefinition
 
     public struct Group
     {
+        public bool isBackpack;
         public float weight;
         //public FixedString32Bytes name;
         public BlobArray<int> firstSkillIndices;
@@ -53,6 +54,7 @@ public struct LevelSkillDefinition
 
     public struct Skill
     {
+        public bool isInactive;
         public int priority;
         public int groupIndex;
 
@@ -72,7 +74,7 @@ public struct LevelSkillDefinition
         in NativeArray<LevelSkillGroup> allowedGroups,
         in NativeArray<LevelSkillOpcode> opcodes,
         in NativeArray<LevelSkillMask> masks,
-        bool autoUpgradeNormalSkill,
+        bool isGoldEgg,
         ref DynamicBuffer<LevelSkill> results,
         ref Random random,
         out int styleIndex)
@@ -83,6 +85,8 @@ public struct LevelSkillDefinition
         using var occupiedGroups = new NativeHashSet<int>(math.max(1, groups.Length), Allocator.Temp);
         using var normalSkillIndices = new NativeHashSet<int>(math.max(1, skills.Length), Allocator.Temp);
         bool hasMasks = masks.IsCreated;
+        using var activatedGroups = new NativeHashSet<int>(math.max(1, groups.Length), Allocator.Temp);
+        int weaponCount = __CollectActivatedGroups(activeIndices, activatedGroups);
 
         for (int slot = 0; slot < activeIndices.Length; ++slot)
         {
@@ -94,6 +98,9 @@ public struct LevelSkillDefinition
             int groupIndex = skill.groupIndex;
             if ((uint)groupIndex >= (uint)groups.Length || !occupiedGroups.Add(groupIndex) ||
                 !__IsInGroup(groupIndex, allowedGroups, out float damageScale))
+                continue;
+
+            if (skill.isInactive && (isGoldEgg || !__CanActivateGroup(groupIndex, activatedGroups, weaponCount)))
                 continue;
 
             bool isBranch = skill.priority > 0;
@@ -129,11 +136,12 @@ public struct LevelSkillDefinition
                 branchRanges.Add(new int2(branchStart, branchCards.Length));
         }
 
-        if (occupiedGroups.Count < maxActiveCount)
+        if (!isGoldEgg && occupiedGroups.Count < maxActiveCount)
         {
             for (int groupIndex = 0; groupIndex < groups.Length; ++groupIndex)
             {
                 if (occupiedGroups.Contains(groupIndex) ||
+                    !__CanActivateGroup(groupIndex, activatedGroups, weaponCount) ||
                     !__IsInGroup(groupIndex, allowedGroups, out float damageScale))
                     continue;
 
@@ -176,9 +184,9 @@ public struct LevelSkillDefinition
         }
         else
         {
-            int count = autoUpgradeNormalSkill ? 1 : math.min(normalCount, 3);
+            int count = isGoldEgg ? 1 : math.min(normalCount, 3);
             __SelectWeightedNormalUpgrades(
-                activeIndices, normalCards, count, !autoUpgradeNormalSkill, ref results, ref random);
+                activeIndices, normalCards, count, !isGoldEgg, ref results, ref random);
         }
 
         return true;
@@ -289,6 +297,8 @@ public struct LevelSkillDefinition
         out int priority, 
         int maxResultCountOverride = 0)
     {
+        using var activatedGroups = new NativeHashSet<int>(math.max(1, this.groups.Length), Allocator.Temp);
+        int weaponCount = __CollectActivatedGroups(activeIndices, activatedGroups);
         priority = 0;
         foreach (var activeIndex in activeIndices)
         {
@@ -312,6 +322,9 @@ public struct LevelSkillDefinition
                !__IsInGroup(skill.groupIndex, groups, out weight.damageScale))
                 continue;
                 
+            if (skill.isInactive && !__CanActivateGroup(skill.groupIndex, activatedGroups, weaponCount))
+                continue;
+
             weight.activeIndex = i;
             weights.TryAdd(skill.groupIndex, weight);
         }
@@ -363,6 +376,10 @@ public struct LevelSkillDefinition
                         continue;
                 }
 
+                if ((weight.activeIndex == -1 || skills[activeIndices[weight.activeIndex].value].isInactive) &&
+                    !__CanActivateGroup(group.index, activatedGroups, weaponCount))
+                    continue;
+
                 weight.value += group.weight;
                 weights[group.index] = weight;
             }
@@ -408,6 +425,10 @@ public struct LevelSkillDefinition
                    !__IsInGroup(i, groups, out weight.damageScale))
                     continue;
                 
+                if ((weight.activeIndex == -1 || skills[activeIndices[weight.activeIndex].value].isInactive) &&
+                    !__CanActivateGroup(i, activatedGroups, weaponCount))
+                    continue;
+
                 weight.value = group.weight;
 
                 weights[i] = weight;
@@ -592,6 +613,33 @@ public struct LevelSkillDefinition
 
         groupSkillWeights.Dispose();
         weights.Dispose();
+    }
+
+    private int __CollectActivatedGroups(
+        in NativeArray<SkillActiveIndex> activeIndices, NativeHashSet<int> activatedGroups)
+    {
+        int weaponCount = 0;
+        foreach (var active in activeIndices)
+        {
+            if ((uint)active.value >= (uint)skills.Length)
+                continue;
+
+            ref var skill = ref skills[active.value];
+            if (skill.isInactive || (uint)skill.groupIndex >= (uint)groups.Length ||
+                !activatedGroups.Add(skill.groupIndex))
+                continue;
+
+            if (!groups[skill.groupIndex].isBackpack)
+                ++weaponCount;
+        }
+
+        return weaponCount;
+    }
+
+    private bool __CanActivateGroup(int groupIndex, NativeHashSet<int> activatedGroups, int weaponCount)
+    {
+        // 主武器占 1 个名额，卡牌最多 4 个，另为必选背包保留 1 个名额。
+        return activatedGroups.Count < 6 && (groups[groupIndex].isBackpack || weaponCount < 5);
     }
 
     private static bool __IsInGroup(int groupIndex, in NativeArray<LevelSkillGroup> groups, out float damageScale)
