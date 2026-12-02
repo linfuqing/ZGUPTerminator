@@ -22,12 +22,14 @@ public partial class LevelSystemManaged
         public int value;
 
         public int index;
+        public Entity source;
 
         public static implicit operator SkillVersion(LevelSkillVersion value)
         {
             SkillVersion result;
             result.value = value.value;
             result.index = value.index;
+            result.source = value.entity;
 
             return result;
         }
@@ -504,6 +506,16 @@ public partial class LevelSystemManaged
         if (manager.isClear && 
             manager.selectedSkillSelectionIndex == -1 && 
             SkillSelectionStatus.Finish == __skillSelection.status)
+        {
+            Entity source = __skillSelection.version.source;
+            if (SystemAPI.HasComponent<LevelGoldEggRequest>(source))
+            {
+                var request = SystemAPI.GetComponent<LevelGoldEggRequest>(source);
+                request.state = LevelGoldEggRequest.State.Complete;
+                SystemAPI.SetComponent(source, request);
+            }
+
             __skillSelection.Release();
+        }
     }
 }

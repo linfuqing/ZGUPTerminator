@@ -22,3 +22,16 @@ public struct LevelSpawnSkillSelection : IComponentData
 {
     public LevelPickableSkill skill;
 }
+
+public struct LevelGoldEggRequest : IComponentData
+{
+    public enum State : byte
+    {
+        Pending,
+        Queued,
+        Complete
+    }
+
+    public Entity player;
+    public State state;
+}

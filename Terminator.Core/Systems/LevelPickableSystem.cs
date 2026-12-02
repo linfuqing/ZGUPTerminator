@@ -12,11 +12,13 @@ public partial struct LevelPickableSystem : ISystem
 {
     private const int GoldEggAutoUpgradeStyleIndex = 2;
     private const int GoldEggBranchStyleIndex = 3;
+    private const int GoldEggSelectionIndex = 0;
 
     private struct Result
     {
         public int selection;
         public bool isGoldEgg;
+        public bool isSettlementGoldEgg;
         public int index;
         public int count;
         public float timeScale;
@@ -25,12 +27,14 @@ public partial struct LevelPickableSystem : ISystem
     }
 
     private static void __EnqueueSkill(
-        in LevelPickableSkill skill, Entity player, Entity source, int count, NativeQueue<Result> results)
+        in LevelPickableSkill skill, Entity player, Entity source, int count, NativeQueue<Result> results,
+        bool isSettlementGoldEgg = false)
     {
         Result result;
         result.version = source;
         result.selection = skill.selection;
         result.isGoldEgg = skill.priorityToStyleIndex == GoldEggAutoUpgradeStyleIndex;
+        result.isSettlementGoldEgg = isSettlementGoldEgg;
         result.count = count;
         result.timeScale = skill.timeScale;
         result.entity = player;
@@ -63,6 +67,32 @@ public partial struct LevelPickableSystem : ISystem
             }
 
             commands.DestroyEntity(entity);
+        }
+    }
+
+    [BurstCompile]
+    private partial struct CollectGoldEggRequests : IJobEntity
+    {
+        public Entity localPlayer;
+        [ReadOnly] public ComponentLookup<LevelSkillDefinitionData> playerDefinitions;
+        public NativeQueue<Result> results;
+
+        private void Execute(Entity entity, ref LevelGoldEggRequest request)
+        {
+            if (request.state != LevelGoldEggRequest.State.Pending)
+                return;
+
+            if (request.player != localPlayer || !playerDefinitions.HasComponent(localPlayer))
+                return;
+
+            var skill = new LevelPickableSkill
+            {
+                selection = GoldEggSelectionIndex,
+                priorityToStyleIndex = GoldEggAutoUpgradeStyleIndex,
+                timeScale = 0.0f
+            };
+            __EnqueueSkill(skill, localPlayer, entity, 1, results, isSettlementGoldEgg: true);
+            request.state = LevelGoldEggRequest.State.Queued;
         }
     }
     
@@ -208,6 +238,7 @@ public partial struct LevelPickableSystem : ISystem
         public BufferLookup<LevelSkill> skills;
 
         public ComponentLookup<LevelSkillVersion> versions;
+        public ComponentLookup<LevelGoldEggRequest> goldEggRequests;
 
         public NativeQueue<Result> results;
 
@@ -242,6 +273,10 @@ public partial struct LevelPickableSystem : ISystem
             var skillActiveIndices = this.skillActiveIndices[localPlayer];
             while (results.TryDequeue(out Result result))
             {
+                if (result.isSettlementGoldEgg &&
+                    (result.entity != localPlayer || !goldEggRequests.HasComponent(result.version)))
+                    continue;
+
                 var random = selectionRandom.Value;
                 if (random.state == 0)
                 {
@@ -260,6 +295,12 @@ public partial struct LevelPickableSystem : ISystem
                     ref random,
                     out int styleIndex);
                 selectionRandom.Value = random;
+
+                if (!hasCards && goldEggRequests.TryGetComponent(result.version, out var goldEggRequest))
+                {
+                    goldEggRequest.state = LevelGoldEggRequest.State.Complete;
+                    goldEggRequests[result.version] = goldEggRequest;
+                }
 
                 // Publish an empty final round only to close a pickup panel that has already opened.
                 if (!hasCards && (result.index == 0 || result.index + 1 != result.count ||
@@ -296,6 +337,7 @@ public partial struct LevelPickableSystem : ISystem
     private ComponentTypeHandle<LevelPickableSkill> __skillType;
 
     private ComponentLookup<LevelSkillVersion> __versions;
+    private ComponentLookup<LevelGoldEggRequest> __goldEggRequests;
     private ComponentLookup<LevelSkillDefinitionData> __definitions;
     private ComponentLookup<SpawnerDefinitionData> __spawnerDefinitions;
 
@@ -311,6 +353,7 @@ public partial struct LevelPickableSystem : ISystem
     
     private EntityQuery __group;
     private EntityQuery __directSelectionGroup;
+    private EntityQuery __goldEggRequestGroup;
 
     private NativeQueue<Result> __results;
     private NativeReference<Random> __selectionRandom;
@@ -324,6 +367,7 @@ public partial struct LevelPickableSystem : ISystem
         __skillType = state.GetComponentTypeHandle<LevelPickableSkill>();
         
         __versions = state.GetComponentLookup<LevelSkillVersion>();
+        __goldEggRequests = state.GetComponentLookup<LevelGoldEggRequest>();
         __definitions = state.GetComponentLookup<LevelSkillDefinitionData>(true);
         __spawnerDefinitions = state.GetComponentLookup<SpawnerDefinitionData>(true);
         __items = state.GetBufferLookup<LevelItem>();
@@ -345,6 +389,8 @@ public partial struct LevelPickableSystem : ISystem
                 .WithAll<LevelSpawnSkillSelection, SpawnerEntity>()
                 .WithAbsent<LevelPickableSkill>()
                 .Build(ref state);
+
+        __goldEggRequestGroup = state.GetEntityQuery(ComponentType.ReadWrite<LevelGoldEggRequest>());
         
         state.RequireForUpdate<ThirdPersonPlayer>();
 
@@ -384,6 +430,7 @@ public partial struct LevelPickableSystem : ISystem
         var jobHandle = collect.ScheduleByRef(__group, state.Dependency);
 
         __versions.Update(ref state);
+        __goldEggRequests.Update(ref state);
         __definitions.Update(ref state);
         __skills.Update(ref state);
         __skillMasks.Update(ref state);
@@ -409,6 +456,17 @@ public partial struct LevelPickableSystem : ISystem
             };
             jobHandle = direct.Schedule(__directSelectionGroup, jobHandle);
         }
+
+        if (!__goldEggRequestGroup.IsEmptyIgnoreFilter)
+        {
+            var collectGoldEgg = new CollectGoldEggRequests
+            {
+                localPlayer = localPlayer,
+                playerDefinitions = __definitions,
+                results = __results
+            };
+            jobHandle = collectGoldEgg.Schedule(__goldEggRequestGroup, jobHandle);
+        }
         
         Select select;
         select.time = time;
@@ -420,6 +478,7 @@ public partial struct LevelPickableSystem : ISystem
         select.skillOpcodes = __skillOpcodes;
         select.skills = __skills;
         select.versions = __versions;
+        select.goldEggRequests = __goldEggRequests;
         select.results = __results;
         select.selectionRandom = __selectionRandom;
         state.Dependency = select.ScheduleByRef(jobHandle);
