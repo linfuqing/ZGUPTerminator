@@ -77,7 +77,8 @@ public struct LevelSkillDefinition
         bool isGoldEgg,
         ref DynamicBuffer<LevelSkill> results,
         ref Random random,
-        out int styleIndex)
+        out int styleIndex,
+        in NativeArray<LevelGoldEggSkillPriority> goldEggPriorities = default)
     {
         using var normalCards = new NativeList<NormalUpgradeCandidate>(Allocator.Temp);
         using var branchCards = new NativeList<LevelSkill>(Allocator.Temp);
@@ -108,7 +109,7 @@ public struct LevelSkillDefinition
             for (int i = 0; i < skill.nextSkillIndices.Length; ++i)
             {
                 int index = skill.nextSkillIndices[i];
-                if (hasMasks && LevelSkillMask.Contains(index, masks))
+                if ((uint)index >= (uint)skills.Length || (hasMasks && LevelSkillMask.Contains(index, masks)))
                     continue;
 
                 var card = new LevelSkill
@@ -134,6 +135,7 @@ public struct LevelSkillDefinition
 
             if (branchCards.Length > branchStart)
                 branchRanges.Add(new int2(branchStart, branchCards.Length));
+
         }
 
         if (!isGoldEgg && occupiedGroups.Count < maxActiveCount)
@@ -164,6 +166,35 @@ public struct LevelSkillDefinition
                         }
                     });
                 }
+            }
+        }
+
+        if (isGoldEgg && goldEggPriorities.IsCreated && goldEggPriorities.Length > 0)
+        {
+            using var priorityStorage = new NativeArray<int>(groups.Length, Allocator.Temp);
+            var groupPriorities = priorityStorage;
+            foreach (var entry in goldEggPriorities)
+                groupPriorities[entry.groupIndex] = math.max(groupPriorities[entry.groupIndex], entry.priority);
+
+            int highestPriority = 0;
+            foreach (var candidate in normalCards)
+                highestPriority = math.max(highestPriority, groupPriorities[candidate.groupIndex]);
+
+            foreach (var range in branchRanges)
+            {
+                int groupIndex = skills[branchCards[range.x].originIndex].groupIndex;
+                highestPriority = math.max(highestPriority, groupPriorities[groupIndex]);
+            }
+
+            for (int i = normalCards.Length - 1; i >= 0; --i)
+                if (groupPriorities[normalCards[i].groupIndex] < highestPriority)
+                    normalCards.RemoveAtSwapBack(i);
+
+            for (int i = branchRanges.Length - 1; i >= 0; --i)
+            {
+                int groupIndex = skills[branchCards[branchRanges[i].x].originIndex].groupIndex;
+                if (groupPriorities[groupIndex] < highestPriority)
+                    branchRanges.RemoveAtSwapBack(i);
             }
         }
 

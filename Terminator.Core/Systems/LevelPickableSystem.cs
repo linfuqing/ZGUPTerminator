@@ -91,7 +91,7 @@ public partial struct LevelPickableSystem : ISystem
                 priorityToStyleIndex = GoldEggAutoUpgradeStyleIndex,
                 timeScale = 0.0f
             };
-            __EnqueueSkill(skill, localPlayer, entity, 1, results, isSettlementGoldEgg: true);
+            __EnqueueSkill(skill, localPlayer, entity, math.max(1, request.rollCount), results, isSettlementGoldEgg: true);
             request.state = LevelGoldEggRequest.State.Queued;
         }
     }
@@ -239,6 +239,7 @@ public partial struct LevelPickableSystem : ISystem
 
         public ComponentLookup<LevelSkillVersion> versions;
         public ComponentLookup<LevelGoldEggRequest> goldEggRequests;
+        [ReadOnly] public BufferLookup<LevelGoldEggSkillPriority> goldEggPriorities;
 
         public NativeQueue<Result> results;
 
@@ -273,8 +274,10 @@ public partial struct LevelPickableSystem : ISystem
             var skillActiveIndices = this.skillActiveIndices[localPlayer];
             while (results.TryDequeue(out Result result))
             {
+                LevelGoldEggRequest goldEggRequest = default;
                 if (result.isSettlementGoldEgg &&
-                    (result.entity != localPlayer || !goldEggRequests.HasComponent(result.version)))
+                    (result.entity != localPlayer || !goldEggRequests.TryGetComponent(result.version, out goldEggRequest) ||
+                     goldEggRequest.state == LevelGoldEggRequest.State.Complete))
                     continue;
 
                 var random = selectionRandom.Value;
@@ -285,6 +288,10 @@ public partial struct LevelPickableSystem : ISystem
                 }
 
                 // The managed selection system applies the previous choice before disabling this buffer.
+                var priorities = result.isSettlementGoldEgg &&
+                                 goldEggPriorities.TryGetBuffer(result.version, out var priorityBuffer)
+                    ? priorityBuffer.AsNativeArray()
+                    : default;
                 bool hasCards = definition.definition.Value.SelectUpgrade(
                     skillActiveIndices.AsNativeArray(),
                     skillGroups,
@@ -293,10 +300,11 @@ public partial struct LevelPickableSystem : ISystem
                     result.isGoldEgg,
                     ref skills,
                     ref random,
-                    out int styleIndex);
+                    out int styleIndex,
+                    priorities);
                 selectionRandom.Value = random;
 
-                if (!hasCards && goldEggRequests.TryGetComponent(result.version, out var goldEggRequest))
+                if (!hasCards && result.isSettlementGoldEgg && result.index == 0)
                 {
                     goldEggRequest.state = LevelGoldEggRequest.State.Complete;
                     goldEggRequests[result.version] = goldEggRequest;
@@ -338,6 +346,7 @@ public partial struct LevelPickableSystem : ISystem
 
     private ComponentLookup<LevelSkillVersion> __versions;
     private ComponentLookup<LevelGoldEggRequest> __goldEggRequests;
+    private BufferLookup<LevelGoldEggSkillPriority> __goldEggPriorities;
     private ComponentLookup<LevelSkillDefinitionData> __definitions;
     private ComponentLookup<SpawnerDefinitionData> __spawnerDefinitions;
 
@@ -368,6 +377,7 @@ public partial struct LevelPickableSystem : ISystem
         
         __versions = state.GetComponentLookup<LevelSkillVersion>();
         __goldEggRequests = state.GetComponentLookup<LevelGoldEggRequest>();
+        __goldEggPriorities = state.GetBufferLookup<LevelGoldEggSkillPriority>(true);
         __definitions = state.GetComponentLookup<LevelSkillDefinitionData>(true);
         __spawnerDefinitions = state.GetComponentLookup<SpawnerDefinitionData>(true);
         __items = state.GetBufferLookup<LevelItem>();
@@ -431,6 +441,7 @@ public partial struct LevelPickableSystem : ISystem
 
         __versions.Update(ref state);
         __goldEggRequests.Update(ref state);
+        __goldEggPriorities.Update(ref state);
         __definitions.Update(ref state);
         __skills.Update(ref state);
         __skillMasks.Update(ref state);
@@ -479,6 +490,7 @@ public partial struct LevelPickableSystem : ISystem
         select.skills = __skills;
         select.versions = __versions;
         select.goldEggRequests = __goldEggRequests;
+        select.goldEggPriorities = __goldEggPriorities;
         select.results = __results;
         select.selectionRandom = __selectionRandom;
         state.Dependency = select.ScheduleByRef(jobHandle);

@@ -34,4 +34,11 @@ public struct LevelGoldEggRequest : IComponentData
 
     public Entity player;
     public State state;
+    public int rollCount;
+}
+
+public struct LevelGoldEggSkillPriority : IBufferElementData
+{
+    public int groupIndex;
+    public int priority;
 }
