@@ -744,6 +744,9 @@ public partial struct EffectSystem : ISystem
         [NativeDisableParallelForRestriction]
         public ComponentLookup<MiniSpringboardLaunchState> springboardLaunchStates;
 
+        [ReadOnly]
+        public ComponentLookup<MiniSpringboardSource> springboardSources;
+
         [NativeDisableParallelForRestriction] 
         public ComponentLookup<LocalToWorld> localToWorlds;
 
@@ -1047,6 +1050,7 @@ public partial struct EffectSystem : ISystem
                                             MathUtilities.ClampToMaxLength(forceResult, 1.0f));
 
                                         if (damage.spring > math.FLT_MIN_NORMAL &&
+                                            springboardSources.HasComponent(entity) &&
                                             springboardLaunchStates.HasComponent(simulationEvent.entity))
                                         {
                                             springboardLaunchStates[simulationEvent.entity] =
@@ -1337,6 +1341,9 @@ public partial struct EffectSystem : ISystem
         [NativeDisableParallelForRestriction]
         public ComponentLookup<MiniSpringboardLaunchState> springboardLaunchStates;
 
+        [ReadOnly]
+        public ComponentLookup<MiniSpringboardSource> springboardSources;
+
         [NativeDisableParallelForRestriction]
         public ComponentLookup<LocalToWorld> localToWorlds;
 
@@ -1387,6 +1394,7 @@ public partial struct EffectSystem : ISystem
             collect.dropToDamages = dropToDamages;
             collect.characterBodies = characterBodies;
             collect.springboardLaunchStates = springboardLaunchStates;
+            collect.springboardSources = springboardSources;
             collect.localToWorlds = localToWorlds;
             collect.instanceIDs = instanceIDs;
             collect.damageStatistics = damageStatistics;
@@ -2360,6 +2368,7 @@ public partial struct EffectSystem : ISystem
 
     private ComponentLookup<KinematicCharacterBody> __characterBodies;
     private ComponentLookup<MiniSpringboardLaunchState> __springboardLaunchStates;
+    private ComponentLookup<MiniSpringboardSource> __springboardSources;
 
     private ComponentLookup<EffectStatus> __states;
     
@@ -2453,6 +2462,7 @@ public partial struct EffectSystem : ISystem
         __characterGravityFactorType = state.GetComponentTypeHandle<ThirdPersionCharacterGravityFactor>();
         __characterBodies = state.GetComponentLookup<KinematicCharacterBody>();
         __springboardLaunchStates = state.GetComponentLookup<MiniSpringboardLaunchState>();
+        __springboardSources = state.GetComponentLookup<MiniSpringboardSource>(true);
         __states = state.GetComponentLookup<EffectStatus>();
         __targetBuffs = state.GetComponentLookup<EffectTargetBuff>();
         __targetDamages = state.GetComponentLookup<EffectTargetDamage>();
@@ -2637,6 +2647,7 @@ public partial struct EffectSystem : ISystem
             __dropToDamages.Update(ref state);
             __characterBodies.Update(ref state);
             __springboardLaunchStates.Update(ref state);
+            __springboardSources.Update(ref state);
             __localToWorlds.Update(ref state);
             __damageStatistics.Update(ref state);
 
@@ -2670,6 +2681,7 @@ public partial struct EffectSystem : ISystem
             collect.dropToDamages = __dropToDamages;
             collect.characterBodies = __characterBodies;
             collect.springboardLaunchStates = __springboardLaunchStates;
+            collect.springboardSources = __springboardSources;
             collect.localToWorlds = __localToWorlds;
             collect.instanceIDs = __instanceIDs;
             collect.damageStatistics = __damageStatistics;
