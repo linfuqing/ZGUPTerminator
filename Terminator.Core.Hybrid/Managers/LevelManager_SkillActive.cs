@@ -131,6 +131,12 @@ public partial class LevelManager
 
         public ActiveSkillStyle style;
 
+        [Tooltip("卡牌未激活时的解锁空槽模板，只需在卡牌图标对应项配置，运行时最多显示4个。")]
+        public GameObject unlockedCardSlotStyle;
+
+        [Tooltip("本局卡池不足4种卡牌时的锁定空槽模板，与解锁空槽配置在同一项。")]
+        public GameObject lockedCardSlotStyle;
+
         public LevelSkillKeyStyle keyStyle;
         public ResultSkillKeyStyle resultKeyStyle;
         
@@ -156,6 +162,87 @@ public partial class LevelManager
     private Dictionary<string, int> __skillChildKeyCounts;
 
     private Dictionary<(int, int), FixedString128Bytes> __skillActiveNames;
+
+    private const int CardSlotCount = 4;
+    private GameObject[][] __unlockedCardSlots;
+    private GameObject[][] __lockedCardSlots;
+    private readonly HashSet<int> __availableCardSlotIndices = new HashSet<int>();
+    private readonly HashSet<int> __activeCardSlotIndices = new HashSet<int>();
+
+    private void OnEnable()
+    {
+        __RefreshCardSlots();
+    }
+
+    private void __RefreshCardSlots()
+    {
+        if (_skillActiveDatas == null)
+            return;
+
+        __availableCardSlotIndices.Clear();
+        __activeCardSlotIndices.Clear();
+        if (__skillActiveNames != null)
+        {
+            foreach (var pair in __skillActiveNames)
+            {
+                if (!SkillManager.TryGetAsset(pair.Value, out var asset) ||
+                    asset.flag != (int)SkillStyle.ParentType.Skill)
+                    continue;
+
+                // 卡池包含未激活和已激活卡牌，同一卡牌的子技能共用一个名额。
+                __availableCardSlotIndices.Add(pair.Key.Item1);
+                if (!pair.Value.ToString().EndsWith("_000", StringComparison.Ordinal))
+                    __activeCardSlotIndices.Add(pair.Key.Item1);
+            }
+        }
+
+        int availableSlotCount = Mathf.Min(CardSlotCount, __availableCardSlotIndices.Count);
+        int emptySlotCount = Mathf.Max(0, availableSlotCount - __activeCardSlotIndices.Count);
+        int lockedSlotCount = CardSlotCount - availableSlotCount;
+        if (__unlockedCardSlots == null)
+        {
+            __unlockedCardSlots = new GameObject[_skillActiveDatas.Length][];
+            __lockedCardSlots = new GameObject[_skillActiveDatas.Length][];
+        }
+
+        for (int i = 0; i < _skillActiveDatas.Length; ++i)
+        {
+            ref var data = ref _skillActiveDatas[i];
+            if ((data.unlockedCardSlotStyle == null && data.lockedCardSlotStyle == null) ||
+                data.style == null)
+                continue;
+
+            var parent = data.style.GetParent((int)SkillStyle.ParentType.Skill);
+            if (parent == null)
+                continue;
+
+            __RefreshCardSlotStyles(data.unlockedCardSlotStyle, parent, ref __unlockedCardSlots[i], emptySlotCount);
+            __RefreshCardSlotStyles(data.lockedCardSlotStyle, parent, ref __lockedCardSlots[i], lockedSlotCount);
+        }
+    }
+
+    private void __RefreshCardSlotStyles(
+        GameObject template, Transform parent, ref GameObject[] slots, int visibleCount)
+    {
+        if (template == null)
+            return;
+
+        if (slots == null)
+        {
+            template.SetActive(false);
+            slots = new GameObject[CardSlotCount];
+            for (int i = 0; i < slots.Length; ++i)
+                slots[i] = Instantiate(template, parent, false);
+        }
+
+        for (int i = 0; i < slots.Length; ++i)
+        {
+            bool visible = i < visibleCount;
+            slots[i].SetActive(visible);
+            if (visible)
+                slots[i].transform.SetAsLastSibling();
+        }
+    }
 
     public int maxSkillActiveKeyCount
     {
@@ -206,6 +293,8 @@ public partial class LevelManager
 
             return false;
         }
+
+        __RefreshCardSlots();
 
         if (__skillActives != null && __skillActives.TryGetValue(index, out var origin) && origin.Dispose(level) &&
             __skillActives.RemoveAt(index))
@@ -299,6 +388,7 @@ public partial class LevelManager
             }
             
             __AddChildSkillKey(name);
+            __RefreshCardSlots();
         }
     }
 
